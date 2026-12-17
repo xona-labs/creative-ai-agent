@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
+    "test": "node --test",
     "register": "node scripts/register.js",
     "register:superteam": "node scripts/register-superteam.js",
     "submit:radar": "node scripts/submit-radar.js",

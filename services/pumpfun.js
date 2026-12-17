@@ -7,6 +7,8 @@ const { callGrokChat, callGrokApi, buildTrendingSystemInstruction } = require('.
 
 const PUMPFUN_API = 'https://frontend-api-v3.pump.fun';
 const DEXSCREENER_API = 'https://api.dexscreener.com/latest/dex/tokens';
+const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+const UPSTREAM_TIMEOUT_MS = 15000;
 
 const BROWSER_HEADERS = {
   'accept': '*/*',
@@ -15,6 +17,17 @@ const BROWSER_HEADERS = {
   'origin': 'https://pump.fun',
   'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
 };
+
+/**
+ * Pump.fun's v3 boards return `{ board, version, as_of_ms, coins: [...] }`.
+ * Accept a bare array too, and keep only Solana coins so EVM entries from the
+ * multi-chain boards don't leak into this feed.
+ */
+function extractSolanaCoins(data) {
+  const coins = Array.isArray(data) ? data : data && Array.isArray(data.coins) ? data.coins : null;
+  if (!coins) return null;
+  return coins.filter(coin => coin && (!coin.chain_id || coin.chain_id === SOLANA_CHAIN_ID));
+}
 
 /**
  * Format market cap to human-readable
@@ -163,18 +176,22 @@ Return JSON: { "summary": "...", "suggestions": ["...", "..."] }`,
 async function getTrending(limit = 10) {
   console.log('[PumpFun] Fetching trending tokens...');
 
-  const response = await axios.get(`${PUMPFUN_API}/coins/top-runners`, {
-    headers: BROWSER_HEADERS
+  // /coins/top-runners was removed by pump.fun (404). The live rankings are
+  // served from the board endpoints, whose payload wraps the list in `coins`.
+  const response = await axios.get(`${PUMPFUN_API}/coins/boards/trending`, {
+    headers: BROWSER_HEADERS,
+    timeout: UPSTREAM_TIMEOUT_MS
   });
 
-  if (!response.data || !Array.isArray(response.data)) {
+  const coins = extractSolanaCoins(response.data);
+  if (!coins) {
     throw new Error('Invalid PumpFun API response');
   }
 
-  console.log(`[PumpFun] Got ${response.data.length} tokens`);
+  console.log(`[PumpFun] Got ${coins.length} tokens`);
 
   // Normalize
-  let tokens = response.data
+  let tokens = coins
     .slice(0, limit)
     .map(normalizeToken)
     .filter(t => t.ticker || t.ca);
@@ -202,17 +219,20 @@ async function getTrending(limit = 10) {
 async function getMovers(limit = 10) {
   console.log('[PumpFun] Fetching movers...');
 
-  const response = await axios.get(`${PUMPFUN_API}/coins/top-movers`, {
-    headers: BROWSER_HEADERS
+  // /coins/top-movers was removed by pump.fun (404); use the live movers board.
+  const response = await axios.get(`${PUMPFUN_API}/coins/boards/movers`, {
+    headers: BROWSER_HEADERS,
+    timeout: UPSTREAM_TIMEOUT_MS
   });
 
-  if (!response.data || !Array.isArray(response.data)) {
+  const coins = extractSolanaCoins(response.data);
+  if (!coins) {
     throw new Error('Invalid PumpFun API response');
   }
 
-  console.log(`[PumpFun] Got ${response.data.length} movers`);
+  console.log(`[PumpFun] Got ${coins.length} movers`);
 
-  let tokens = response.data
+  let tokens = coins
     .slice(0, limit)
     .map(normalizeToken)
     .filter(t => t.ticker || t.ca);
